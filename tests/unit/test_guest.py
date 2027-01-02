@@ -10,6 +10,32 @@ import pytest
 from terok_util import GuestIdentity
 
 
+def test_image_labels_round_trip() -> None:
+    """The selected account survives image metadata without losing distinct IDs."""
+    guest = GuestIdentity("builder", "/srv/build", 2301, 3402)
+    labels = guest.labels() | {"unrelated": "ignored"}
+    assert labels["ai.terok.guest.uid"] == "2301"
+    assert GuestIdentity.from_labels(labels) == guest
+
+
+def test_unstamped_images_keep_default_guest() -> None:
+    """Old native images remain readable until the operator rebuilds them."""
+    assert GuestIdentity.from_labels({"unrelated": "ignored"}) == GuestIdentity()
+
+
+def test_partial_guest_labels_are_rejected() -> None:
+    """Missing numeric metadata is not filled from another account."""
+    with pytest.raises(ValueError, match="Incomplete"):
+        GuestIdentity.from_labels({"ai.terok.guest.name": "builder"})
+
+
+@pytest.mark.parametrize("value", ["not-an-id", "-1", "4294967295"])
+def test_invalid_guest_label_ids_are_rejected(value: str) -> None:
+    """Malformed and out-of-range IDs fail at the image boundary."""
+    with pytest.raises(ValueError, match="Invalid guest identity image labels"):
+        GuestIdentity.from_labels(GuestIdentity().labels() | {"ai.terok.guest.uid": value})
+
+
 def test_default_guest_is_unchanged() -> None:
     """Existing images retain their conventional account."""
     assert GuestIdentity() == GuestIdentity("dev", "/home/dev", 1000, 1000)

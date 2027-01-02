@@ -6,11 +6,14 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 _LOGIN_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*\$?")
 _MAX_ID = 2**32 - 2
+_LABEL_PREFIX = "ai.terok.guest."
+_FIELDS = ("name", "home", "uid", "gid")
 
 
 @dataclass(frozen=True)
@@ -26,6 +29,31 @@ class GuestIdentity:
     home: str = "/home/dev"
     uid: int = 1000
     gid: int = 1000
+
+    def labels(self) -> dict[str, str]:
+        """Record the verified account on the image that actually contains it."""
+        return {f"{_LABEL_PREFIX}{field}": str(getattr(self, field)) for field in _FIELDS}
+
+    @classmethod
+    def from_labels(cls, labels: Mapping[str, str]) -> GuestIdentity:
+        """Read an image's identity; wholly unstamped native images use the old default.
+
+        Partial or malformed identity metadata is an error, not permission to
+        combine an image's home with another account's numeric IDs.
+        """
+        values = {
+            field: labels[f"{_LABEL_PREFIX}{field}"]
+            for field in _FIELDS
+            if f"{_LABEL_PREFIX}{field}" in labels
+        }
+        if not values:
+            return cls()
+        if set(values) != set(_FIELDS):
+            raise ValueError("Incomplete guest identity image labels")
+        try:
+            return cls(values["name"], values["home"], int(values["uid"]), int(values["gid"]))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid guest identity image labels: {exc}") from exc
 
     def __post_init__(self) -> None:
         """Reject values that cannot safely identify a Linux guest account."""
