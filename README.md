@@ -39,7 +39,8 @@ otherwise be duplicated (or quietly diverge) across
 | `paths` | `namespace_state_dir`, `namespace_config_dir`, `namespace_runtime_dir` — XDG-aware path resolution for a per-namespace deployment. |
 | `config_stack` | `ConfigStack` + `deep_merge` — layered round-trip YAML config merge engine. |
 | `security` | `sanitize_tty` — strips C0 / C1 / ANSI sequences from untrusted strings before rendering to the operator's terminal (CWE-150 mitigation); `sanitize_log_text` — the same for multiline task output, keeping layout and (on a terminal) colour. |
-| `podman` | `podman_userns_args` — rootless `--userns=keep-id:uid=1000,gid=1000` builder; `podman_hosts_file_args` — base of the container's `/etc/hosts`. |
+| `guest` | `GuestIdentity` — immutable image-selected login name, home, UID and primary GID, shared by builds and launches. |
+| `podman` | `podman_userns_args(guest=…)` — rootless host-to-guest UID/GID mapping; `podman_hosts_file_args` — base of the container's `/etc/hosts`. |
 
 ## Installation
 

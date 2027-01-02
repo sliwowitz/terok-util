@@ -16,6 +16,7 @@ import os
 import subprocess  # nosec B404
 import sys
 
+from .guest import GuestIdentity
 from .host_tools import require_host_tool
 
 _KEEP_ID_UID_MIN = (4, 3)
@@ -27,19 +28,17 @@ _PULL_POLICY_MIN = (4, 0)
 _HOSTS_FILE_MIN = (5, 4)
 """First podman release whose ``run`` accepts ``--hosts-file``."""
 
-_DEV_ID = 1000
-"""UID/GID of the conventional ``dev`` user in terok container images."""
-
 _ID_SPAN = 65536
 """Container ID range the explicit maps cover — the standard rootless
 allotment (the user's own ID plus 65535 subordinate IDs)."""
 
+_DEFAULT_GUEST = GuestIdentity()
 
-def podman_userns_args() -> list[str]:
-    """Return user namespace args for rootless podman so UID 1000 maps correctly.
 
-    Maps the host user to container UID/GID 1000, the conventional non-root
-    ``dev`` user in terok container images.  Returns an empty list when
+def podman_userns_args(*, guest: GuestIdentity = _DEFAULT_GUEST) -> list[str]:
+    """Map the host operator to the selected guest's UID and primary GID.
+
+    Returns an empty list when
     running as root — root podman runs in the host user namespace and
     has no need to remap.
 
@@ -51,13 +50,31 @@ def podman_userns_args() -> list[str]:
     if os.geteuid() == 0:
         return []
     if _podman_version() >= _KEEP_ID_UID_MIN:
-        return [f"--userns=keep-id:uid={_DEV_ID},gid={_DEV_ID}"]
-    mappings = (
-        f"0:1:{_DEV_ID}",  # container 0..dev-1  <- subordinate IDs
-        f"{_DEV_ID}:0:1",  # container dev       <- the host user itself
-        f"{_DEV_ID + 1}:{_DEV_ID + 1}:{_ID_SPAN - _DEV_ID - 1}",  # the rest, identity
-    )
-    return [arg for flag in ("--uidmap", "--gidmap") for m in mappings for arg in (flag, m)]
+        return [f"--userns=keep-id:uid={guest.uid},gid={guest.gid}"]
+    return [
+        arg
+        for flag, target in (("--uidmap", guest.uid), ("--gidmap", guest.gid))
+        for mapping in _explicit_id_map(target)
+        for arg in (flag, mapping)
+    ]
+
+
+def _explicit_id_map(target: int) -> list[str]:
+    """Place the operator at *target* in the legacy rootless ID allocation."""
+    if target >= _ID_SPAN:
+        raise ValueError(
+            f"Guest ID {target} exceeds the legacy Podman mapping range 0..{_ID_SPAN - 1}; "
+            "use Podman 4.3 or later with an adequate subordinate-ID allocation"
+        )
+    return [
+        f"{container}:{host}:{count}"
+        for container, host, count in (
+            (0, 1, target),
+            (target, 0, 1),
+            (target + 1, target + 1, _ID_SPAN - target - 1),
+        )
+        if count
+    ]
 
 
 def podman_pull_always_args() -> list[str]:

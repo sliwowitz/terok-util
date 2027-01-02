@@ -80,8 +80,13 @@ path = "terok_util.security"
 layer = "foundation"
 depends_on = []
 
-# Rootless podman ``--userns=keep-id:uid=1000,gid=1000`` builder.
+[[modules]]
+path = "terok_util.guest"
+layer = "foundation"
+depends_on = []
+
+# Rootless podman mappings for the image-selected guest account.
 [[modules]]
 path = "terok_util.podman"
 layer = "foundation"
-depends_on = ["terok_util.host_tools"]
+depends_on = ["terok_util.host_tools", "terok_util.guest"]

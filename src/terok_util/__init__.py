@@ -85,6 +85,9 @@ from .config_stack import ConfigStack, deep_merge
 # ── Filesystem helpers ────────────────────────────────────────────
 from .fs import ensure_dir, ensure_dir_writable, write_config_file, write_sensitive_file
 
+# ── Image-selected guest account ──────────────────────────────────
+from .guest import GuestIdentity
+
 # ── Process self-hardening ────────────────────────────────────────
 from .hardening import HardeningReport, LandlockReport, confine_filesystem, harden_self
 
@@ -154,6 +157,7 @@ __all__ = [
     "CommandDef",
     "CommandTree",
     "ConfigStack",
+    "GuestIdentity",
     "HardeningReport",
     "JournalWriter",
     "KeyRow",

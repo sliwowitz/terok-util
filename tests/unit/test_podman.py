@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
+from terok_util import GuestIdentity
 from terok_util.podman import (
     _version_for_executable,
     podman_hosts_file_args,
@@ -53,6 +54,55 @@ class TestPodmanUsernsArgs:
     def test_root_emits_nothing(self, _euid) -> None:
         """Running as root yields no extra args."""
         assert podman_userns_args() == []
+
+    @patch("terok_util.podman._podman_version", return_value=(5, 2))
+    @patch("terok_util.podman.os.geteuid", return_value=1000)
+    def test_guest_ids_are_independent(self, _euid, _version) -> None:
+        """Both namespace mappings follow the image, not its username or host IDs."""
+        guest = GuestIdentity("builder", "/srv/build", 2301, 3402)
+        assert podman_userns_args(guest=guest) == ["--userns=keep-id:uid=2301,gid=3402"]
+
+    @patch("terok_util.podman._podman_version", return_value=(3, 4))
+    @patch("terok_util.podman.os.geteuid", return_value=1000)
+    def test_legacy_maps_use_distinct_uid_and_gid(self, _euid, _version) -> None:
+        """The explicit fallback does not reuse the UID map for the primary group."""
+        args = podman_userns_args(guest=GuestIdentity(uid=2301, gid=3402))
+        assert args == [
+            "--uidmap",
+            "0:1:2301",
+            "--uidmap",
+            "2301:0:1",
+            "--uidmap",
+            "2302:2302:63234",
+            "--gidmap",
+            "0:1:3402",
+            "--gidmap",
+            "3402:0:1",
+            "--gidmap",
+            "3403:3403:62133",
+        ]
+
+    @patch("terok_util.podman._podman_version", return_value=(3, 4))
+    @patch("terok_util.podman.os.geteuid", return_value=1000)
+    def test_legacy_boundaries_skip_empty_spans(self, _euid, _version) -> None:
+        """First and last mapped IDs produce valid nonempty triples only."""
+        assert podman_userns_args(guest=GuestIdentity(uid=0, gid=65535)) == [
+            "--uidmap",
+            "0:0:1",
+            "--uidmap",
+            "1:1:65535",
+            "--gidmap",
+            "0:1:65535",
+            "--gidmap",
+            "65535:0:1",
+        ]
+
+    @patch("terok_util.podman._podman_version", return_value=(3, 4))
+    @patch("terok_util.podman.os.geteuid", return_value=1000)
+    def test_legacy_out_of_range_ids_fail_clearly(self, _euid, _version) -> None:
+        """A mapping the old spelling cannot express never falls back to another user."""
+        with pytest.raises(ValueError, match="legacy Podman mapping range"):
+            podman_userns_args(guest=GuestIdentity(gid=65536))
 
     @patch("terok_util.podman.subprocess.run", return_value=_probe_result("3.4.4"))
     @patch("terok_util.podman.os.geteuid", return_value=1000)
